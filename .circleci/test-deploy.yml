@@ -9,6 +9,21 @@ aliases:
   - &cache-key <<pipeline.git.revision>>
 
 commands:
+  assert_dep_cache_seed:
+    description: Assert the dependency cache seed is the checksum of exactly the given files
+    parameters:
+      expected_files:
+        type: string
+    steps:
+      - run:
+          name: Check dependency cache seed matches << parameters.expected_files >>
+          command: |
+            EXPECTED=$(cat << parameters.expected_files >> | shasum | awk '{print $1}')
+            ACTUAL=$(cat /tmp/gradle_dep_cache_seed)
+            if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+              echo "Dependency cache seed is $ACTUAL, expected $EXPECTED (checksum of << parameters.expected_files >>)"
+              exit 1
+            fi
   verify_with_cache:
     description: Verify with_cache command
     steps:
@@ -47,6 +62,8 @@ commands:
                     echo "Gradle wrapper cache directory is only size ${sizeArray[0]}, expected at least 10M"
                     exit 1
                   fi
+            - assert_dep_cache_seed:
+                expected_files: ./sample_app/build.gradle ./sample_app/settings.gradle
 
 jobs:
   # Execute a command from the orb and verify
@@ -57,6 +74,16 @@ jobs:
     steps:
       - checkout
       - verify_with_cache
+  integration-test-checksum-paths:
+    executor: gradle/default
+    steps:
+      - checkout
+      - gradle/with_cache:
+          cache_key: checksum-paths-<<pipeline.git.revision>>
+          deps_checksum_file: 'sample_app/settings.gradle,./sample_app/build.gradle, settings.gradle.kts'
+          steps:
+            - assert_dep_cache_seed:
+                expected_files: ./sample_app/build.gradle ./sample_app/settings.gradle
 
 workflows:
   test-deploy:
@@ -71,6 +98,8 @@ workflows:
           filters: *filters
           requires:
             - gradle/test
+      - integration-test-checksum-paths:
+          filters: *filters
       - orb-tools/pack:
           filters: *filters
       - orb-tools/publish:
@@ -81,6 +110,7 @@ workflows:
           requires:
             - orb-tools/pack
             - integration-test-cache
+            - integration-test-checksum-paths
             - gradle/test
           context: orb-publisher
           filters:
