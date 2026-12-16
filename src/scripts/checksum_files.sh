@@ -1,24 +1,36 @@
-#check for an array
-if [[ "${PARAM_CHECKSUM_FILES}" == *","* ]]; then
-    CHECKSUM_STRING=""
+FIND_ARGS=()
+IFS=',' read -r -a CHECKSUM_ENTRIES <<< "${PARAM_CHECKSUM_FILES}"
 
-    #use IFS to create array delimited by commas
-    IFS=", " read -a CHECKSUM_ARRAY -r <<< "${PARAM_CHECKSUM_FILES}"
+for entry in "${CHECKSUM_ENTRIES[@]}"; do
+    entry="${entry#"${entry%%[![:space:]]*}"}"
+    entry="${entry%"${entry##*[![:space:]]}"}"
+    if [[ -z "${entry}" ]]; then
+        continue
+    fi
 
-    length=${#CHECKSUM_ARRAY[@]}
+    if [[ ${#FIND_ARGS[@]} -gt 0 ]]; then
+        FIND_ARGS+=(-o)
+    fi
 
-    #Iterate through the array to add `-or -name "${CHECKSUM_ARRAY[index]}"` for all indexes > 0
-    for (( i=0; i<length; i++ ))
-        do
-            currentString="${CHECKSUM_ARRAY[i]//,/}"
-            if [[ $i == 0 ]]; then
-            CHECKSUM_STRING=$currentString
-            else
-            CHECKSUM_STRING=$CHECKSUM_STRING" -or -name "$currentString
-            fi
-        done
-else 
-    CHECKSUM_STRING="${PARAM_CHECKSUM_FILES}"
+    if [[ "${entry}" == */* ]]; then
+        FIND_ARGS+=(-path "./${entry#./}")
+    else
+        FIND_ARGS+=(-name "${entry}")
+    fi
+done
+
+MATCHED_FILES=()
+if [[ ${#FIND_ARGS[@]} -gt 0 ]]; then
+    while IFS= read -r -d '' file; do
+        MATCHED_FILES+=("${file}")
+    done < <(find . -type f \( "${FIND_ARGS[@]}" \) -print0 | LC_ALL=C sort -z)
 fi
 
-find . -name "${CHECKSUM_STRING}" | sort | xargs cat | shasum | awk '{print $1}' > "${CHECKSUM_SEED_LOCATION}"
+if [[ ${#MATCHED_FILES[@]} -eq 0 ]]; then
+    echo "WARNING: no files matched '${PARAM_CHECKSUM_FILES}' under $(pwd); the cache key will not change when these files change."
+else
+    echo "Generating checksum from:"
+    printf '  %s\n' "${MATCHED_FILES[@]}"
+fi
+
+cat /dev/null "${MATCHED_FILES[@]}" | shasum | awk '{print $1}' > "${CHECKSUM_SEED_LOCATION}"

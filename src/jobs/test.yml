@@ -26,7 +26,7 @@ parameters:
     type: string
     default: 'v1'
   deps_checksum_file:
-    description: File to use to generate the cache checksum for dependencies. Defaults to build.gradle. For example if using Gradle Kotlin DSL then set to build.gradle.kts instead.
+    description: Comma-separated list of files used to generate the cache checksum for dependencies, for example 'build.gradle.kts, settings.gradle.kts, libs.versions.toml'. Bare file names (globs allowed) match files with that name anywhere under the working directory; entries containing a slash, such as 'app/build.gradle', match that path relative to the working directory.
     type: string
     default: 'build.gradle, build.gradle.kts, settings.gradle.kts, libs.versions.toml'
   checkout_type:
